@@ -32,8 +32,8 @@ export const MessageInput: React.FC = () => {
       {replyingTo && (
         <View style={styles.replyPreview}>
           <Text>Replying to: {replyingTo.text.slice(0, 50)}...</Text>
-          <TouchableOpacity onPress={() => setReplyingTo(null)}>
-            <Text>Cancel</Text>
+          <TouchableOpacity  onPress={() => setReplyingTo(null)}>
+            <Text>x</Text>
           </TouchableOpacity>
         </View>
       )}

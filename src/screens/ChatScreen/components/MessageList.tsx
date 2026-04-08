@@ -31,9 +31,12 @@ export const MessageList: React.FC = () => {
       keyExtractor={item => item.id}
       renderItem={({item}) => <MessageBubble message={item} />}
       style={styles.messageList}
+      contentContainerStyle={{paddingBottom: 80}}
       keyboardShouldPersistTaps="handled"
       onContentSizeChange={() => {
-        flatListRef.current?.scrollToEnd({animated: true});
+        if (messages.length > 0) {
+          flatListRef.current?.scrollToEnd({animated: true});
+        }
       }}
     />
   );

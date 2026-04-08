@@ -3,7 +3,7 @@
  * Individual message bubble with swipe-to-reply and long-press reactions
  */
 
-import React, {useState} from 'react';
+import React, {useState, useEffect, useRef} from 'react';
 import {View} from 'react-native';
 import Animated, {
   useSharedValue,
@@ -36,14 +36,22 @@ interface MessageBubbleProps {
  * - AI feedback (like/dislike + chips)
  */
 export const MessageBubble: React.FC<MessageBubbleProps> = ({message}) => {
-  const {addReaction, updateFeedback, addFeedbackChip, setReplyingTo} =
-    useChat();
+  const {
+    messages,
+    addReaction,
+    updateFeedback,
+    addFeedbackChip,
+    setReplyingTo,
+  } = useChat();
 
   // State
   const [showReactions, setShowReactions] = useState(false);
   const [showReplyIcon, setShowReplyIcon] = useState(false);
-  const [reactionTimeout, setReactionTimeout] =
-    useState<ReturnType<typeof setTimeout> | null>(null);
+  const reactionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const repliedMessage = message.replyTo
+    ? messages.find(msg => msg.id === message.replyTo)
+    : undefined;
 
   // Animations
   const translateX = useSharedValue(0);
@@ -84,13 +92,32 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({message}) => {
   // LONG PRESS GESTURE (REACTIONS)
   // ========================================================================
 
+  const clearReactionTimeout = () => {
+    if (reactionTimeoutRef.current) {
+      clearTimeout(reactionTimeoutRef.current);
+      reactionTimeoutRef.current = null;
+    }
+  };
+
+  const handleLongPressStart = () => {
+    setShowReactions(true);
+    clearReactionTimeout();
+
+    reactionTimeoutRef.current = setTimeout(() => {
+      setShowReactions(false);
+      reactionTimeoutRef.current = null;
+    }, GESTURE_THRESHOLDS.REACTION_AUTO_CLOSE_DELAY);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearReactionTimeout();
+    };
+  }, []);
+
   const longPressGesture = Gesture.LongPress()
     .onStart(() => {
-      runOnJS(setShowReactions)(true);
-      const timeout = setTimeout(() => {
-        runOnJS(setShowReactions)(false);
-      }, GESTURE_THRESHOLDS.REACTION_AUTO_CLOSE_DELAY);
-      runOnJS(setReactionTimeout)(timeout);
+      runOnJS(handleLongPressStart)();
     })
     .minDuration(GESTURE_THRESHOLDS.LONG_PRESS_DURATION);
 
@@ -127,6 +154,19 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({message}) => {
         {/* Message Bubble */}
         <GestureDetector gesture={composedGesture}>
           <Animated.View style={[styles.messageBubble, animatedStyle]}>
+            {repliedMessage && (
+              <View style={styles.replyReference}>
+                <Animated.Text style={styles.replyReferenceSender}>
+                  {repliedMessage.sender === 'user' ? 'You' : 'Astrologer'}
+                </Animated.Text>
+                <Animated.Text
+                  style={styles.replyReferenceText}
+                  numberOfLines={2}
+                  ellipsizeMode="tail">
+                  {repliedMessage.text}
+                </Animated.Text>
+              </View>
+            )}
             <Animated.Text style={styles.messageText}>
               {message.text}
             </Animated.Text>
@@ -151,19 +191,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({message}) => {
           ]}>
           <ReactionBar
             onSelect={(emoji: string) => {
-              if (reactionTimeout) {
-                clearTimeout(reactionTimeout);
-              }
+              clearReactionTimeout();
               addReaction(message.id, emoji);
-              runOnJS(setShowReactions)(false);
-              runOnJS(setReactionTimeout)(null);
+              setShowReactions(false);
             }}
             onClose={() => {
-              if (reactionTimeout) {
-                clearTimeout(reactionTimeout);
-              }
-              runOnJS(setShowReactions)(false);
-              runOnJS(setReactionTimeout)(null);
+              clearReactionTimeout();
+              setShowReactions(false);
             }}
           />
         </Animated.View>

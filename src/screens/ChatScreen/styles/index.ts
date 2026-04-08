@@ -137,6 +137,23 @@ export const styles = StyleSheet.create({
     color: '#007AFF',
     fontWeight: 'bold',
   },
+  replyReference: {
+    backgroundColor: '#f1f3f5',
+    borderLeftWidth: 3,
+    borderLeftColor: '#007AFF',
+    padding: 8,
+    marginBottom: 8,
+    borderRadius: 12,
+  },
+  replyReferenceSender: {
+    fontWeight: '700',
+    marginBottom: 4,
+    color: '#333',
+  },
+  replyReferenceText: {
+    fontSize: 14,
+    color: '#555',
+  },
 
   // ========================================================================
   // AI FEEDBACK
@@ -201,6 +218,7 @@ export const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 8,
     marginBottom: 8,
+    paddingRight: 16,
   },
   inputRow: {
     flexDirection: 'row',

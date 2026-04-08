@@ -1,85 +1,65 @@
 # MyNaksh Chat Demo
 
-A React Native demonstration of interactive chat features for the MyNaksh astrology platform.
+A React Native chat demo for the MyNaksh astrology platform.
 
-## Features Implemented
+## Steps to run the app
 
-### Part A: Interactive Message Actions
+1. Install dependencies:
+   - `npm install`
+2. Start the Metro bundler:
+   - `npm start`
+3. Run on iOS:
+   - `npm run ios`
+4. Run on Android:
+   - `npm run android`
 
-1. **Swipe-to-Reply**
-   - Swipe any message bubble to the right to reveal a reply icon
-   - On release, the message springs back to original position
-   - Shows "Replying to..." preview above the message input
-   - Tap "Cancel" to clear the reply state
+> If the app fails to load after native changes, clean caches and rebuild:
+> - `npx react-native start --reset-cache`
+> - `cd ios && npx pod-install`
+> - `rm -rf ios/build android/app/build`
 
-2. **Message Reactions (Long-Press)**
-   - Long-press any message to show a horizontal emoji reaction bar
-   - Fixed emoji set: 🙏 ✨ 🌙 🔥 💫
-   - Selecting an emoji attaches it below the message bubble
-   - Smooth and responsive interactions
+## Brief explanation
 
-### Part B: AI Feedback & Session Flow
+### How Reanimated 3 was used
+- `react-native-reanimated` powers the chat animations and gesture motion.
+- `useSharedValue` stores animation state such as horizontal swipe translation.
+- `useAnimatedStyle` maps shared values to visual transforms.
+- `withSpring` animates swipe release smoothly back to the original position.
+- `FadeIn` is used for reaction popup and feedback chips so they animate in naturally.
+- `runOnJS` bridges gesture worklets to React state updates safely.
 
-1. **AI Dislike Feedback**
-   - Like/Dislike toggle for AI astrologer messages
-   - On dislike, animated expansion of feedback chips: Inaccurate, Too Vague, Too Long
-   - Selecting a chip updates local state
+### Gesture handling approach
+- `Gesture.Pan` handles swipe-to-reply with horizontal movement.
+- `Gesture.LongPress` opens the emoji reaction bar on press and hold.
+- `Gesture.Race` combines pan and long-press so the app can detect whichever gesture happens first.
+- Gesture failures are controlled with `failOffsetY(...)` to avoid accidental vertical scroll interference.
+- The message bubble movement and reply indicator are updated while the gesture is active, then reset on release.
 
-2. **Session Termination & Rating**
-   - "End Chat" button in the header
-   - Shows full-screen overlay with 5-star rating component
-   - Displays "Thank You" message
-   - Alert confirms rating data capture
+### State management choice
+- The app uses the React **Context API** for global chat state.
+- Context stores messages, current reply target, and chat operations such as reactions and feedback.
+- Local component state is used for UI details like reaction popup visibility and reply icon display.
+- This avoids extra boilerplate from Redux/Zustand while still providing shared state across components.
 
-## Technical Implementation
+## Features
 
-### Reanimated 3 Usage
-- Shared values for gesture animations (`translateX`)
-- `useAnimatedStyle` for dynamic styling during swipe gestures
-- `withSpring` for smooth spring-back animations
-- Worklets run on UI thread for optimal performance
+- Swipe to reply
+- Long-press emoji reactions
+- Single emoji reaction per message
+- AI message feedback with Like/Dislike and chips
+- Message sending with simulated AI response
+- Auto-scroll to latest message
+- Session end rating overlay
 
-### Gesture Handling
-- `Gesture.Pan` for swipe-to-reply functionality
-- `Gesture.LongPress` for reaction bar activation
-- `Gesture.Race` to handle competing gestures
-- All gesture logic runs on UI thread
+## Dependencies
 
-### State Management
-- Context API for global chat state management
-- Local state for UI-specific interactions (showReactions, showReplyIcon)
-- Mock data initialization with provided JSON structure
+- `react-native-gesture-handler`
+- `react-native-reanimated`
+- `react`
+- `react-native`
 
-### Performance Considerations
-- UI thread execution for gesture worklets
-- Minimal re-renders through proper state management
-- Efficient FlatList rendering with reversed data for chronological display
+## Notes
 
-## Setup Instructions
-
-1. Ensure you have React Native development environment set up
-2. Install dependencies: `npm install`
-3. For iOS: `npm run ios`
-4. For Android: `npm run android`
-
-## Dependencies Used
-- `react-native-gesture-handler`: For advanced gesture handling
-- `react-native-reanimated`: For smooth animations and UI thread worklets
-
-## Architecture Decisions
-
-- **Context over Redux**: Used React Context API for state management as Redux was not pre-installed, providing similar functionality with less boilerplate
-- **UI Thread Gestures**: All gesture logic runs on UI thread using Reanimated worklets for 60fps performance
-- **Shared Values**: Leveraged Reanimated's shared values for reactive animations during gestures
-- **Minimal Dependencies**: Built with only pre-installed packages to meet project constraints
-
-## Demo Notes
-
-This implementation demonstrates modern React Native patterns including:
-- New Architecture compatibility
-- Smooth micro-interactions
-- Performance-optimized gesture handling
-- Clean component architecture
-- TypeScript for type safety
-
-The app runs on iOS simulator and showcases all required interactions for the technical assessment.
+- Messages are stored in local state and initialized from mock data.
+- AI responses are simulated randomly when the user sends a message.
+- The app is designed to mimic WhatsApp-style chat behavior with bottom-aligned newest messages.
