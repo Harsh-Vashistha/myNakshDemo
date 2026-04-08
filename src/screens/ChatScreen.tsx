@@ -14,6 +14,8 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
+  runOnJS,
+  FadeIn,
 } from 'react-native-reanimated';
 import {Gesture, GestureDetector} from 'react-native-gesture-handler';
 
@@ -27,6 +29,7 @@ export interface Message {
   type: 'event' | 'text' | 'ai' | 'human';
   hasFeedback?: boolean;
   feedbackType?: 'liked' | 'disliked';
+  feedbackChip?: string;
   replyTo?: string;
   reactions?: string[];
 }
@@ -109,9 +112,7 @@ const ChatProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
         msg.id === messageId
           ? {
               ...msg,
-              reactions: msg.reactions
-                ? [...msg.reactions, emoji]
-                : [emoji],
+              reactions: [emoji],
             }
           : msg,
       ),
@@ -126,6 +127,7 @@ const ChatProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
               ...msg,
               feedbackType: feedback,
               hasFeedback: true,
+              feedbackChip: feedback === 'liked' ? undefined : msg.feedbackChip,
             }
           : msg,
       ),
@@ -133,8 +135,18 @@ const ChatProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   };
 
   const addFeedbackChip = (messageId: string, chip: string) => {
-    // For simplicity, just log the chip selection
-    console.log(`Feedback for ${messageId}: ${chip}`);
+    setMessages(prev =>
+      prev.map(msg =>
+        msg.id === messageId
+          ? {
+              ...msg,
+              feedbackChip: chip,
+              feedbackType: 'disliked',
+              hasFeedback: true,
+            }
+          : msg,
+      ),
+    );
   };
 
   return (
@@ -206,25 +218,30 @@ const MessageList: React.FC = () => {
 const MessageBubble: React.FC<{message: Message}> = ({message}) => {
   const {addReaction, updateFeedback, addFeedbackChip, setReplyingTo} = useChat();
   const [showReactions, setShowReactions] = useState(false);
+  const [reactionTimeout, setReactionTimeout] = useState<ReturnType<typeof setTimeout> | null>(null);
   const [showReplyIcon, setShowReplyIcon] = useState(false);
   const translateX = useSharedValue(0);
 
   const panGesture = Gesture.Pan()
+    .failOffsetY([-30, 30]) // Fail if vertical movement exceeds 30px (allow scrolling)
     .onUpdate(event => {
-      translateX.value = Math.max(0, event.translationX);
-      if (event.translationX > 50) {
-        setShowReplyIcon(true);
-      } else {
-        setShowReplyIcon(false);
+      // Only respond to horizontal swipes
+      if (Math.abs(event.translationY) < 20) {
+        translateX.value = Math.max(0, event.translationX);
+        if (event.translationX > 50) {
+          runOnJS(setShowReplyIcon)(true);
+        } else {
+          runOnJS(setShowReplyIcon)(false);
+        }
       }
     })
-    .onEnd(() => {
-      if (translateX.value > 50) {
-        // Trigger reply
-        setReplyingTo(message);
+    .onEnd(event => {
+      if (translateX.value > 50 && Math.abs(event.translationY) < 20) {
+        // Trigger reply only if it was a horizontal swipe
+        runOnJS(setReplyingTo)(message);
       }
       translateX.value = withSpring(0);
-      setShowReplyIcon(false);
+      runOnJS(setShowReplyIcon)(false);
     });
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -233,48 +250,70 @@ const MessageBubble: React.FC<{message: Message}> = ({message}) => {
 
   const longPressGesture = Gesture.LongPress()
     .onStart(() => {
-      setShowReactions(true);
+      runOnJS(setShowReactions)(true);
+      // Auto-close after 3 seconds
+      const timeout = setTimeout(() => {
+        runOnJS(setShowReactions)(false);
+      }, 3000);
+      runOnJS(setReactionTimeout)(timeout);
     })
-    .minDuration(500);
+    .minDuration(300);
 
   const composedGesture = Gesture.Race(panGesture, longPressGesture);
 
   const isUser = message.sender === 'user';
-  const isAI = message.sender === 'ai_astrologer';
 
   return (
     <View style={[styles.messageContainer, isUser && styles.userMessage]}>
       <View style={styles.swipeContainer}>
         {showReplyIcon && (
           <View style={styles.replyIcon}>
-            <Text style={styles.replyIconText}>↩️</Text>
+            <Text style={styles.replyIconText}>⟲</Text>
           </View>
         )}
         <GestureDetector gesture={composedGesture}>
           <Animated.View style={[styles.messageBubble, animatedStyle]}>
             <Text style={styles.messageText}>{message.text}</Text>
-            {message.reactions && (
-              <View style={styles.reactions}>
-                {message.reactions.map((reaction, index) => (
-                  <Text key={index} style={styles.reaction}>
-                    {reaction}
-                  </Text>
-                ))}
-              </View>
-            )}
           </Animated.View>
         </GestureDetector>
+        {message.reactions && message.reactions.length > 0 && (
+          <View style={styles.reactionsContainer}>
+            {message.reactions.map((reaction, index) => (
+              <Text key={index} style={styles.reaction}>
+                {reaction}
+              </Text>
+            ))}
+          </View>
+        )}
       </View>
       {showReactions && (
-        <ReactionBar
-          onSelect={emoji => {
-            addReaction(message.id, emoji);
-            setShowReactions(false);
-          }}
-          onClose={() => setShowReactions(false)}
-        />
+        <Animated.View
+          entering={FadeIn.duration(200).springify()}
+          style={[
+            styles.reactionPopup,
+            isUser ? styles.reactionPopupRight : styles.reactionPopupLeft,
+          ]}
+        >
+          <ReactionBar
+            onSelect={emoji => {
+              if (reactionTimeout) {
+                clearTimeout(reactionTimeout);
+              }
+              addReaction(message.id, emoji);
+              runOnJS(setShowReactions)(false);
+              runOnJS(setReactionTimeout)(null);
+            }}
+            onClose={() => {
+              if (reactionTimeout) {
+                clearTimeout(reactionTimeout);
+              }
+              runOnJS(setShowReactions)(false);
+              runOnJS(setReactionTimeout)(null);
+            }}
+          />
+        </Animated.View>
       )}
-      {isAI && (
+      {message.sender === 'ai_astrologer' && (
         <AIFeedback
           message={message}
           onFeedbackChange={feedback => updateFeedback(message.id, feedback)}
@@ -313,7 +352,6 @@ const AIFeedback: React.FC<{
   onFeedbackChange: (feedback: 'liked' | 'disliked') => void;
   onChipSelect: (chip: string) => void;
 }> = ({message, onFeedbackChange, onChipSelect}) => {
-  const [showChips, setShowChips] = useState(false);
   const chips = ['Inaccurate', 'Too Vague', 'Too Long'];
 
   return (
@@ -325,28 +363,34 @@ const AIFeedback: React.FC<{
             styles.feedbackButton,
             message.feedbackType === 'liked' && styles.activeFeedback,
           ]}>
-          <Text>👍</Text>
+          <Text style={styles.feedbackButtonText}>Like</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          onPress={() => {
-            onFeedbackChange('disliked');
-            setShowChips(true);
-          }}
+          onPress={() => onFeedbackChange('disliked')}
           style={[
             styles.feedbackButton,
             message.feedbackType === 'disliked' && styles.activeFeedback,
           ]}>
-          <Text>👎</Text>
+          <Text style={styles.feedbackButtonText}>Dislike</Text>
         </TouchableOpacity>
       </View>
-      {showChips && message.feedbackType === 'disliked' && (
-        <Animated.View style={styles.chipsContainer}>
+      {message.feedbackType === 'disliked' && (
+        <Animated.View entering={FadeIn.duration(150)} style={styles.chipsContainer}>
           {chips.map(chip => (
             <TouchableOpacity
               key={chip}
               onPress={() => onChipSelect(chip)}
-              style={styles.chip}>
-              <Text style={styles.chipText}>{chip}</Text>
+              style={[
+                styles.chip,
+                message.feedbackChip === chip && styles.activeChip,
+              ]}>
+              <Text
+                style={[
+                  styles.chipText,
+                  message.feedbackChip === chip && styles.activeChipText,
+                ]}>
+                {chip}
+              </Text>
             </TouchableOpacity>
           ))}
         </Animated.View>
@@ -469,15 +513,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginTop: 4,
   },
+  reactionsContainer: {
+    flexDirection: 'row',
+    marginTop: 4,
+    marginLeft: 12,
+  },
   reaction: {
-    fontSize: 14,
+    fontSize: 16,
     marginRight: 4,
+    backgroundColor: '#f0f0f0',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
   },
   reactionBar: {
-    position: 'absolute',
-    bottom: 40,
-    left: 20,
-    right: 20,
     backgroundColor: '#fff',
     borderRadius: 20,
     padding: 8,
@@ -500,24 +549,38 @@ const styles = StyleSheet.create({
   },
   feedbackContainer: {
     marginTop: 4,
-    alignItems: 'center',
   },
   feedbackButtons: {
     flexDirection: 'row',
+    gap: 8,
   },
   feedbackButton: {
-    padding: 8,
-    marginHorizontal: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
     borderRadius: 16,
     backgroundColor: '#f0f0f0',
   },
+  feedbackButtonText: {
+    fontSize: 14,
+    color: '#333',
+  },
   activeFeedback: {
     backgroundColor: '#007AFF',
+  },
+  activeChip: {
+    backgroundColor: '#007AFF',
+  },
+  activeChipText: {
+    color: '#fff',
+  },
+  chipsWrapper: {
+    minHeight: 0, // Ensures stable layout
   },
   chipsContainer: {
     marginTop: 8,
     flexDirection: 'row',
     flexWrap: 'wrap',
+    gap: 6,
   },
   chip: {
     backgroundColor: '#e0e0e0',
@@ -614,15 +677,30 @@ const styles = StyleSheet.create({
   },
   replyIcon: {
     position: 'absolute',
-    left: -40,
+    left: -35,
     top: 0,
     bottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    width: 40,
+    width: 35,
+    zIndex: 1,
   },
   replyIconText: {
-    fontSize: 20,
+    fontSize: 18,
+    color: '#007AFF',
+    fontWeight: 'bold',
+  },
+  reactionPopup: {
+    position: 'absolute',
+    top: -70,
+    zIndex: 1000,
+    width: 'auto',
+  },
+  reactionPopupLeft: {
+    left: 0,
+  },
+  reactionPopupRight: {
+    right: 0,
   },
 });
 
