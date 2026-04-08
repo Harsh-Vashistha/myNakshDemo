@@ -1,4 +1,4 @@
-import React, {useState, useContext, createContext} from 'react';
+import React, {useState, useContext, createContext, ReactNode} from 'react';
 import {
   View,
   Text,
@@ -19,7 +19,42 @@ import Animated, {
 } from 'react-native-reanimated';
 import {Gesture, GestureDetector} from 'react-native-gesture-handler';
 
+// ============================================================================
+// CONSTANTS
+// ============================================================================
+
 const {width} = Dimensions.get('window');
+
+const REACTION_EMOJIS = ['🙏', '✨', '🌙', '🔥', '💫'] as const;
+const FEEDBACK_CHIPS = ['Inaccurate', 'Too Vague', 'Too Long'] as const;
+
+const GESTURE_THRESHOLDS = {
+  PAN_ACTIVATION: 50,
+  VERTICAL_TOLERANCE: 20,
+  VERTICAL_FAIL: 30,
+  LONG_PRESS_DURATION: 300,
+  REACTION_AUTO_CLOSE_DELAY: 3000,
+} as const;
+
+const ANIMATION_DURATIONS = {
+  REACTION_POPUP: 200,
+  FEEDBACK_CHIPS: 150,
+} as const;
+
+const COLORS = {
+  PRIMARY: '#007AFF',
+  BACKGROUND: '#f5f5f5',
+  WHITE: '#fff',
+  BORDER: '#e0e0e0',
+  LIGHT_GRAY: '#f0f0f0',
+  DARK_GRAY: '#333',
+  LIGHT_BORDER: '#ddd',
+  GOLD: '#FFD700',
+} as const;
+
+// ============================================================================
+// TYPES
+// ============================================================================
 
 export interface Message {
   id: string;
@@ -33,6 +68,19 @@ export interface Message {
   replyTo?: string;
   reactions?: string[];
 }
+
+interface ChatContextType {
+  messages: Message[];
+  replyingTo: Message | null;
+  setReplyingTo: (message: Message | null) => void;
+  addReaction: (messageId: string, emoji: string) => void;
+  updateFeedback: (messageId: string, feedback: 'liked' | 'disliked') => void;
+  addFeedbackChip: (messageId: string, chip: string) => void;
+}
+
+// ============================================================================
+// MOCK DATA
+// ============================================================================
 
 const mockData: Message[] = [
   {
@@ -83,18 +131,14 @@ const mockData: Message[] = [
   },
 ];
 
-interface ChatContextType {
-  messages: Message[];
-  replyingTo: Message | null;
-  setReplyingTo: (message: Message | null) => void;
-  addReaction: (messageId: string, emoji: string) => void;
-  updateFeedback: (messageId: string, feedback: 'liked' | 'disliked') => void;
-  addFeedbackChip: (messageId: string, chip: string) => void;
-}
-
 const ChatContext = createContext<ChatContextType | null>(null);
 
-export const useChat = () => {
+// ============================================================================
+// HOOKS
+// ============================================================================
+
+/** Custom hook to use Chat context with built-in error handling */
+export const useChat = (): ChatContextType => {
   const context = useContext(ChatContext);
   if (!context) {
     throw new Error('useChat must be used within ChatProvider');
@@ -102,11 +146,21 @@ export const useChat = () => {
   return context;
 };
 
-const ChatProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
+// ============================================================================
+// CONTEXT PROVIDER
+// ============================================================================
+
+interface ChatProviderProps {
+  children: ReactNode;
+}
+
+/** Provider component managing chat state and operations */
+const ChatProvider: React.FC<ChatProviderProps> = ({children}) => {
   const [messages, setMessages] = useState<Message[]>(mockData);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
 
-  const addReaction = (messageId: string, emoji: string) => {
+  /** Replace existing reaction or add new one (single reaction per message) */
+  const addReaction = (messageId: string, emoji: string): void => {
     setMessages(prev =>
       prev.map(msg =>
         msg.id === messageId
@@ -119,7 +173,11 @@ const ChatProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
     );
   };
 
-  const updateFeedback = (messageId: string, feedback: 'liked' | 'disliked') => {
+  /** Update feedback (like/dislike) and reset chip when switching to like */
+  const updateFeedback = (
+    messageId: string,
+    feedback: 'liked' | 'disliked',
+  ): void => {
     setMessages(prev =>
       prev.map(msg =>
         msg.id === messageId
@@ -134,7 +192,8 @@ const ChatProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
     );
   };
 
-  const addFeedbackChip = (messageId: string, chip: string) => {
+  /** Set feedback chip for disliked message */
+  const addFeedbackChip = (messageId: string, chip: string): void => {
     setMessages(prev =>
       prev.map(msg =>
         msg.id === messageId
@@ -164,15 +223,20 @@ const ChatProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   );
 };
 
+// ============================================================================
+// MAIN SCREEN
+// ============================================================================
+
+/** Main chat screen component */
 const ChatScreen: React.FC = () => {
   const [showEndChat, setShowEndChat] = useState(false);
   const [rating, setRating] = useState(0);
 
-  const handleEndChat = () => {
+  const handleEndChat = (): void => {
     setShowEndChat(true);
   };
 
-  const handleRatingSubmit = () => {
+  const handleRatingSubmit = (): void => {
     Alert.alert('Thank you!', 'Your rating has been recorded.', [
       {text: 'OK', onPress: () => setShowEndChat(false)},
     ]);
@@ -202,6 +266,11 @@ const ChatScreen: React.FC = () => {
   );
 };
 
+// ============================================================================
+// MESSAGE LIST
+// ============================================================================
+
+/** List of messages using FlatList for performance */
 const MessageList: React.FC = () => {
   const {messages} = useChat();
 
@@ -215,20 +284,43 @@ const MessageList: React.FC = () => {
   );
 };
 
-const MessageBubble: React.FC<{message: Message}> = ({message}) => {
-  const {addReaction, updateFeedback, addFeedbackChip, setReplyingTo} = useChat();
+// ============================================================================
+// MESSAGE BUBBLE
+// ============================================================================
+
+interface MessageBubbleProps {
+  message: Message;
+}
+
+/**
+ * Individual message bubble with:
+ * - Swipe to reply gesture
+ * - Long-press for reactions
+ * - AI feedback (like/dislike + chips)
+ */
+const MessageBubble: React.FC<MessageBubbleProps> = ({message}) => {
+  const {addReaction, updateFeedback, addFeedbackChip, setReplyingTo} =
+    useChat();
+
+  // State
   const [showReactions, setShowReactions] = useState(false);
-  const [reactionTimeout, setReactionTimeout] = useState<ReturnType<typeof setTimeout> | null>(null);
   const [showReplyIcon, setShowReplyIcon] = useState(false);
+  const [reactionTimeout, setReactionTimeout] =
+    useState<ReturnType<typeof setTimeout> | null>(null);
+
+  // Animations
   const translateX = useSharedValue(0);
 
+  // ========================================================================
+  // PAN GESTURE (SWIPE TO REPLY)
+  // ========================================================================
+
   const panGesture = Gesture.Pan()
-    .failOffsetY([-30, 30]) // Fail if vertical movement exceeds 30px (allow scrolling)
+    .failOffsetY([-GESTURE_THRESHOLDS.VERTICAL_FAIL, GESTURE_THRESHOLDS.VERTICAL_FAIL])
     .onUpdate(event => {
-      // Only respond to horizontal swipes
-      if (Math.abs(event.translationY) < 20) {
+      if (Math.abs(event.translationY) < GESTURE_THRESHOLDS.VERTICAL_TOLERANCE) {
         translateX.value = Math.max(0, event.translationX);
-        if (event.translationX > 50) {
+        if (event.translationX > GESTURE_THRESHOLDS.PAN_ACTIVATION) {
           runOnJS(setShowReplyIcon)(true);
         } else {
           runOnJS(setShowReplyIcon)(false);
@@ -236,46 +328,68 @@ const MessageBubble: React.FC<{message: Message}> = ({message}) => {
       }
     })
     .onEnd(event => {
-      if (translateX.value > 50 && Math.abs(event.translationY) < 20) {
-        // Trigger reply only if it was a horizontal swipe
+      if (
+        translateX.value > GESTURE_THRESHOLDS.PAN_ACTIVATION &&
+        Math.abs(event.translationY) < GESTURE_THRESHOLDS.VERTICAL_TOLERANCE
+      ) {
         runOnJS(setReplyingTo)(message);
       }
       translateX.value = withSpring(0);
       runOnJS(setShowReplyIcon)(false);
     });
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{translateX: translateX.value}],
-  }));
+  // ========================================================================
+  // LONG PRESS GESTURE (REACTIONS)
+  // ========================================================================
 
   const longPressGesture = Gesture.LongPress()
     .onStart(() => {
       runOnJS(setShowReactions)(true);
-      // Auto-close after 3 seconds
       const timeout = setTimeout(() => {
         runOnJS(setShowReactions)(false);
-      }, 3000);
+      }, GESTURE_THRESHOLDS.REACTION_AUTO_CLOSE_DELAY);
       runOnJS(setReactionTimeout)(timeout);
     })
-    .minDuration(300);
+    .minDuration(GESTURE_THRESHOLDS.LONG_PRESS_DURATION);
 
   const composedGesture = Gesture.Race(panGesture, longPressGesture);
 
+  // ========================================================================
+  // ANIMATED STYLES
+  // ========================================================================
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{translateX: translateX.value}],
+  }));
+
+  // ========================================================================
+  // COMPUTED VALUES
+  // ========================================================================
+
   const isUser = message.sender === 'user';
+
+  // ========================================================================
+  // RENDER
+  // ========================================================================
 
   return (
     <View style={[styles.messageContainer, isUser && styles.userMessage]}>
       <View style={styles.swipeContainer}>
+        {/* Reply Icon */}
         {showReplyIcon && (
           <View style={styles.replyIcon}>
             <Text style={styles.replyIconText}>⟲</Text>
           </View>
         )}
+
+        {/* Message Bubble */}
         <GestureDetector gesture={composedGesture}>
           <Animated.View style={[styles.messageBubble, animatedStyle]}>
             <Text style={styles.messageText}>{message.text}</Text>
           </Animated.View>
         </GestureDetector>
+
+        {/* Reactions Display */}
         {message.reactions && message.reactions.length > 0 && (
           <View style={styles.reactionsContainer}>
             {message.reactions.map((reaction, index) => (
@@ -286,14 +400,15 @@ const MessageBubble: React.FC<{message: Message}> = ({message}) => {
           </View>
         )}
       </View>
+
+      {/* Reaction Popup */}
       {showReactions && (
         <Animated.View
-          entering={FadeIn.duration(200).springify()}
+          entering={FadeIn.duration(ANIMATION_DURATIONS.REACTION_POPUP).springify()}
           style={[
             styles.reactionPopup,
             isUser ? styles.reactionPopupRight : styles.reactionPopupLeft,
-          ]}
-        >
+          ]}>
           <ReactionBar
             onSelect={emoji => {
               if (reactionTimeout) {
@@ -313,6 +428,8 @@ const MessageBubble: React.FC<{message: Message}> = ({message}) => {
           />
         </Animated.View>
       )}
+
+      {/* AI Feedback (Like/Dislike + Chips) */}
       {message.sender === 'ai_astrologer' && (
         <AIFeedback
           message={message}
@@ -324,15 +441,20 @@ const MessageBubble: React.FC<{message: Message}> = ({message}) => {
   );
 };
 
-const ReactionBar: React.FC<{
+// ============================================================================
+// REACTION BAR
+// ============================================================================
+
+interface ReactionBarProps {
   onSelect: (emoji: string) => void;
   onClose: () => void;
-}> = ({onSelect, onClose}) => {
-  const emojis = ['🙏', '✨', '🌙', '🔥', '💫'];
+}
 
+/** Horizontal emoji reaction bar */
+const ReactionBar: React.FC<ReactionBarProps> = ({onSelect, onClose}) => {
   return (
     <View style={styles.reactionBar}>
-      {emojis.map(emoji => (
+      {REACTION_EMOJIS.map(emoji => (
         <TouchableOpacity
           key={emoji}
           onPress={() => onSelect(emoji)}
@@ -347,15 +469,25 @@ const ReactionBar: React.FC<{
   );
 };
 
-const AIFeedback: React.FC<{
+// ============================================================================
+// AI FEEDBACK
+// ============================================================================
+
+interface AIFeedbackProps {
   message: Message;
   onFeedbackChange: (feedback: 'liked' | 'disliked') => void;
   onChipSelect: (chip: string) => void;
-}> = ({message, onFeedbackChange, onChipSelect}) => {
-  const chips = ['Inaccurate', 'Too Vague', 'Too Long'];
+}
 
+/** Compact like/dislike feedback with animated chip expansion */
+const AIFeedback: React.FC<AIFeedbackProps> = ({
+  message,
+  onFeedbackChange,
+  onChipSelect,
+}) => {
   return (
     <View style={styles.feedbackContainer}>
+      {/* Like/Dislike Buttons */}
       <View style={styles.feedbackButtons}>
         <TouchableOpacity
           onPress={() => onFeedbackChange('liked')}
@@ -374,9 +506,13 @@ const AIFeedback: React.FC<{
           <Text style={styles.feedbackButtonText}>Dislike</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Feedback Chips (appear when Dislike is selected) */}
       {message.feedbackType === 'disliked' && (
-        <Animated.View entering={FadeIn.duration(150)} style={styles.chipsContainer}>
-          {chips.map(chip => (
+        <Animated.View
+          entering={FadeIn.duration(ANIMATION_DURATIONS.FEEDBACK_CHIPS)}
+          style={styles.chipsContainer}>
+          {FEEDBACK_CHIPS.map(chip => (
             <TouchableOpacity
               key={chip}
               onPress={() => onChipSelect(chip)}
@@ -399,12 +535,18 @@ const AIFeedback: React.FC<{
   );
 };
 
+// ============================================================================
+// MESSAGE INPUT
+// ============================================================================
+
+/** Text input field with reply preview */
 const MessageInput: React.FC = () => {
   const {replyingTo, setReplyingTo} = useChat();
   const [text, setText] = useState('');
 
   return (
     <View style={styles.inputContainer}>
+      {/* Reply Preview */}
       {replyingTo && (
         <View style={styles.replyPreview}>
           <Text>Replying to: {replyingTo.text.slice(0, 50)}...</Text>
@@ -413,6 +555,8 @@ const MessageInput: React.FC = () => {
           </TouchableOpacity>
         </View>
       )}
+
+      {/* Input Row */}
       <View style={styles.inputRow}>
         <TextInput
           style={styles.textInput}
@@ -428,12 +572,24 @@ const MessageInput: React.FC = () => {
   );
 };
 
-const EndChatOverlay: React.FC<{
+// ============================================================================
+// END CHAT OVERLAY
+// ============================================================================
+
+interface EndChatOverlayProps {
   rating: number;
   setRating: (rating: number) => void;
   onSubmit: () => void;
   onClose: () => void;
-}> = ({rating, setRating, onSubmit, onClose}) => {
+}
+
+/** Modal overlay for session rating */
+const EndChatOverlay: React.FC<EndChatOverlayProps> = ({
+  rating,
+  setRating,
+  onSubmit,
+  onClose,
+}) => {
   return (
     <View style={styles.overlay}>
       <View style={styles.overlayContent}>
@@ -445,7 +601,11 @@ const EndChatOverlay: React.FC<{
               key={star}
               onPress={() => setRating(star)}
               style={styles.star}>
-              <Text style={[styles.starText, rating >= star && styles.activeStar]}>
+              <Text
+                style={[
+                  styles.starText,
+                  rating >= star && styles.activeStar,
+                ]}>
                 ★
               </Text>
             </TouchableOpacity>
@@ -461,6 +621,10 @@ const EndChatOverlay: React.FC<{
     </View>
   );
 };
+
+// ============================================================================
+// STYLES
+// ============================================================================
 
 const styles = StyleSheet.create({
   container: {
